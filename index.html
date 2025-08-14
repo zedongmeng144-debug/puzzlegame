@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>パズドラ風バトルゲーム</title>
+<style>
+body { text-align:center; font-family:sans-serif; background:#111; color:white; }
+#board { position:relative; width:360px; height:300px; margin:20px auto; display:grid; grid-template-columns: repeat(6, 60px); grid-template-rows: repeat(5, 60px); gap:2px; border:2px solid #444; }
+.cell { width:60px; height:60px; border-radius:30%; display:flex; justify-content:center; align-items:center; font-weight:bold; font-size:20px; cursor:pointer; transition:top 0.2s, left 0.2s; }
+.red{ background:red; } .blue{ background:blue; } .green{ background:green; } .yellow{ background:yellow; } .purple{ background:purple; }
+#score, #combo, #skill, #enemyHP { font-size:20px; margin-top:10px; }
+#enemy { width:100px; height:100px; background:#880; margin:20px auto; border-radius:10px; display:flex; justify-content:center; align-items:center; }
+</style>
+</head>
+<body>
+<h1>パズドラ風バトルゲーム</h1>
+<div id="enemy">敵</div>
+<div id="enemyHP">敵HP: 100</div>
+<div id="board"></div>
+<div id="score">スコア: 0</div>
+<div id="combo">コンボ: 0</div>
+<div id="skill">スキル: 0/10</div>
+
+<audio id="matchSound" src="https://www.soundjay.com/button/beep-07.wav"></audio>
+<audio id="skillSound" src="https://www.soundjay.com/button/beep-10.wav"></audio>
+
+<script>
+const rows=5, cols=6;
+const colors=['red','blue','green','yellow','purple'];
+let board=[], score=0, combo=0, skill=0, enemyHP=100;
+let selected=null, animating=false;
+const boardDiv=document.getElementById('board');
+const matchSound=document.getElementById('matchSound');
+const skillSound=document.getElementById('skillSound');
+
+// ---------- 初期化 ----------
+function initBoard(){
+  board=[];
+  for(let r=0;r<rows;r++){
+    board[r]=[];
+    for(let c=0;c<cols;c++){
+      board[r][c]=colors[Math.floor(Math.random()*colors.length)];
+    }
+  }
+  drawBoard();
+  updateUI();
+}
+
+// ---------- 描画 ----------
+function drawBoard(){
+  boardDiv.innerHTML='';
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const cell=document.createElement('div');
+      cell.className='cell '+board[r][c];
+      cell.dataset.row=r;
+      cell.dataset.col=c;
+      cell.draggable=true;
+      cell.ondragstart=(e)=>{ selected={r,c}; }
+      cell.ondragover=(e)=>e.preventDefault();
+      cell.ondrop=(e)=>{ if(!animating) swapWithDrag(r,c); }
+      boardDiv.appendChild(cell);
+    }
+  }
+}
+
+// ---------- ドラッグ交換 ----------
+function swapWithDrag(r,c){
+  const r1=selected.r, c1=selected.c;
+  if(Math.abs(r-r1)+Math.abs(c-c1)!==1) return;
+  swapTiles(r1,c1,r,c,()=>{ checkMatches(); });
+  selected=null;
+}
+
+// ---------- タイル入れ替え ----------
+function swapTiles(r1,c1,r2,c2,callback){
+  animating=true;
+  [board[r1][c1], board[r2][c2]]=[board[r2][c2], board[r1][c1]];
+  drawBoard();
+  setTimeout(()=>{ animating=false; callback(); },200);
+}
+
+// ---------- マッチ判定 ----------
+function checkMatches(){
+  let matched=false;
+  let mark=Array.from({length:rows}, ()=>Array(cols).fill(false));
+  // 横
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols-2;c++){
+      if(board[r][c] && board[r][c]===board[r][c+1] && board[r][c]===board[r][c+2]){
+        matched=true;
+        mark[r][c]=mark[r][c+1]=mark[r][c+2]=true;
+      }
+    }
+  }
+  // 縦
+  for(let c=0;c<cols;c++){
+    for(let r=0;r<rows-2;r++){
+      if(board[r][c] && board[r][c]===board[r+1][c] && board[r][c]===board[r+2][c]){
+        matched=true;
+        mark[r][c]=mark[r+1][c]=mark[r+2][c]=true;
+      }
+    }
+  }
+  if(matched){
+    combo++;
+    matchSound.play();
+    let damage=0;
+    for(let r=0;r<rows;r++){
+      for(let c=0;c<cols;c++){
+        if(mark[r][c]){
+          board[r][c]=null;
+          score+=10;
+          skill+=1;
+          damage+=5; // 消したオーブ1つにつきダメージ5
+        }
+      }
+    }
+    enemyHP-=damage;
+    if(enemyHP<0) enemyHP=0;
+    updateUI();
+    if(skill>=10) activateSkill();
+    collapseBoard();
+  }else{
+    combo=0;
+    updateUI();
+  }
+}
+
+// ---------- オーブ落下 ----------
+function collapseBoard(){
+  for(let c=0;c<cols;c++){
+    for(let r=rows-1;r>=0;r--){
+      if(board[r][c]===null){
+        let found=false;
+        for(let k=r-1;k>=0;k--){
+          if(board[k][c]!==null){
+            board[r][c]=board[k][c];
+            board[k][c]=null;
+            found=true;
+            break;
+          }
+        }
+        if(!found) board[r][c]=colors[Math.floor(Math.random()*colors.length)];
+      }
+    }
+  }
+  drawBoard();
+  setTimeout(checkMatches,200);
+}
+
+// ---------- スキル発動 ----------
+function activateSkill(){
+  skillSound.play();
+  alert("スキル発動！大ダメージ！");
+  enemyHP-=50;
+  if(enemyHP<0) enemyHP=0;
+  skill=0;
+  updateUI();
+}
+
+// ---------- UI更新 ----------
+function updateUI(){
+  document.getElementById('score').textContent='スコア: '+score;
+  document.getElementById('combo').textContent='コンボ: '+combo;
+  document.getElementById('skill').textContent='スキル: '+skill+'/10';
+  document.getElementById('enemyHP').textContent='敵HP: '+enemyHP;
+}
+
+initBoard();
+</script>
+</body>
+</html>
